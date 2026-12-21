@@ -4,12 +4,24 @@
 
 1. **Every change starts from an issue** traced to a requirement ID
    ([requirements register](docs/product/requirements.md)).
-2. Branch from `main`: `feat/<short-name>`, `fix/<short-name>`, `docs/<short-name>`.
+2. Branch from `develop`: `feat/<short-name>`, `fix/<short-name>`, `docs/<short-name>`.
 3. Commit with [Conventional Commits](https://www.conventionalcommits.org/) — enforced by
    a `commit-msg` hook. Use a scope where it helps: `feat(core): add zone index`.
-4. Open a PR using the template. CI must be green; `main` is protected.
+4. Open a PR into `develop` using the template. CI must be green.
 5. Merge with **rebase** so the Conventional Commit history stays intact for
    release-please, which maintains `CHANGELOG.md` and the version.
+
+### Releasing
+
+`main` is what is deployed, and only `develop` merges into it ([ADR-0015](docs/adr/0015-branch-flow-and-hosted-demo.md)).
+
+1. `make release-pr` opens `develop` → `main`. The owner approves it by merging, with a
+   **merge commit** (not rebase or squash, which would make the branches drift apart).
+2. CI passes on `main`, then CD publishes, tests and deploys the images.
+3. `make sync-develop` opens `main` → `develop`; merge it with a **merge commit** too.
+
+release-please keeps its version PR open against `main`. GitHub does not run checks on a
+PR a bot opened: close and reopen it, and they start.
 
 ## Local setup
 

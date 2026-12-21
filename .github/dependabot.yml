@@ -2,6 +2,7 @@ version: 2
 updates:
   - package-ecosystem: github-actions
     directory: /
+    target-branch: develop
     schedule: { interval: weekly }
     commit-message: { prefix: ci }
     groups:
@@ -9,6 +10,7 @@ updates:
 
   - package-ecosystem: uv
     directory: /
+    target-branch: develop
     schedule: { interval: weekly }
     commit-message: { prefix: build }
     groups:
@@ -17,6 +19,7 @@ updates:
 
   - package-ecosystem: npm
     directory: /
+    target-branch: develop
     schedule: { interval: weekly }
     commit-message: { prefix: build }
     groups:
@@ -30,6 +33,7 @@ updates:
 
   - package-ecosystem: docker
     directories: [/infra/postgres]
+    target-branch: develop
     schedule: { interval: weekly }
     commit-message: { prefix: build }
     ignore:
