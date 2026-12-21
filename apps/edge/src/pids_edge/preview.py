@@ -3,6 +3,9 @@
 Served on loopback by default. Frames are encoded only while someone is watching,
 held in memory only, and never written to disk — raw imagery is not stored
 (NFR-04, India DPDP Act data minimisation).
+
+``?zones=off`` on the stream or the snapshot gives the same picture without the zone
+outlines, for a console that draws the live zones itself.
 """
 
 from __future__ import annotations
@@ -10,9 +13,11 @@ from __future__ import annotations
 import json
 import logging
 import threading
+from dataclasses import dataclass
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, ClassVar
+from urllib.parse import parse_qs
 
 import cv2
 import numpy as np
@@ -23,13 +28,20 @@ log = logging.getLogger("pids_edge.preview")
 _BOUNDARY = "pidsframe"
 
 
+@dataclass
+class _Feed:
+    """The latest frame of one variant of the picture, and how many are asking for it."""
+
+    jpeg: bytes | None = None
+    seq: int = 0
+    viewers: int = 0
+
+
 class PreviewServer:
     def __init__(self, host: str, port: int, jpeg_quality: int = 70) -> None:
         self._quality = jpeg_quality
         self._cond = threading.Condition()
-        self._jpeg: bytes | None = None
-        self._seq = 0
-        self._viewers = 0
+        self._feeds = {True: _Feed(), False: _Feed()}  # keyed by: zones drawn?
         self.status: dict[str, Any] = {}
         self.allowed_hosts = {"127.0.0.1", "localhost", "::1", host}
         server = self
@@ -44,31 +56,48 @@ class PreviewServer:
         )
         self.url = f"http://{host}:{port}/stream.mjpg"
 
-    @property
-    def watched(self) -> bool:
-        return self._viewers > 0
+    def watched(self, *, zones: bool = True) -> bool:
+        return self._feeds[zones].viewers > 0
 
     def start(self) -> None:
         self._thread.start()
         log.info("preview at %s", self.url)
 
-    def submit(self, image: NDArray[np.uint8]) -> None:
+    def submit(self, image: NDArray[np.uint8], *, zones: bool = True) -> None:
         ok, buf = cv2.imencode(".jpg", image, [cv2.IMWRITE_JPEG_QUALITY, self._quality])
         if not ok:
             return
+        feed = self._feeds[zones]
         with self._cond:
-            self._jpeg = buf.tobytes()
-            self._seq += 1
+            if not zones and not feed.viewers:
+                return  # the last viewer left meanwhile: keep no frame that would go stale
+            feed.jpeg = buf.tobytes()
+            feed.seq += 1
             self._cond.notify_all()
 
-    def wait_frame(self, after: int, timeout: float = 5.0) -> tuple[int, bytes | None]:
+    def wait_frame(
+        self, after: int, timeout: float = 5.0, *, zones: bool = True
+    ) -> tuple[int, bytes | None]:
+        feed = self._feeds[zones]
         with self._cond:
-            self._cond.wait_for(lambda: self._seq != after, timeout)
-            return self._seq, self._jpeg
+            self._cond.wait_for(lambda: feed.jpeg is not None and feed.seq != after, timeout)
+            return feed.seq, feed.jpeg
 
-    def viewer(self, delta: int) -> None:
+    def viewer(self, delta: int, *, zones: bool = True) -> None:
+        feed = self._feeds[zones]
         with self._cond:
-            self._viewers += delta
+            feed.viewers += delta
+            if not zones and not feed.viewers:
+                feed.jpeg = None  # no longer refreshed, so never serve it later
+
+    def snapshot(self, *, zones: bool = True) -> bytes | None:
+        if zones:  # refreshed now and then even when nobody watches
+            return self.wait_frame(-1, timeout=0)[1]
+        self.viewer(+1, zones=False)  # encoded on demand: ask, then wait for the next frame
+        try:
+            return self.wait_frame(-1, zones=False)[1]
+        finally:
+            self.viewer(-1, zones=False)
 
     def stop(self) -> None:
         self._httpd.shutdown()
@@ -94,11 +123,12 @@ class _Handler(BaseHTTPRequestHandler):
         if host not in self.preview.allowed_hosts:
             self.send_error(HTTPStatus.FORBIDDEN, "unexpected Host")
             return
-        path = self.path.split("?", 1)[0]
+        path, _, query = self.path.partition("?")
+        zones = "off" not in parse_qs(query).get("zones", [])
         if path == "/stream.mjpg":
-            self._stream()
+            self._stream(zones)
         elif path == "/snapshot.jpg":
-            _, jpeg = self.preview.wait_frame(-1, timeout=0)
+            jpeg = self.preview.snapshot(zones=zones)
             if jpeg is None:
                 self.send_error(HTTPStatus.SERVICE_UNAVAILABLE, "no frame yet")
                 return
@@ -119,16 +149,16 @@ class _Handler(BaseHTTPRequestHandler):
         else:
             self.send_error(HTTPStatus.NOT_FOUND)
 
-    def _stream(self) -> None:
+    def _stream(self, zones: bool) -> None:
         self.send_response(HTTPStatus.OK)
         self.send_header("Content-Type", f"multipart/x-mixed-replace; boundary={_BOUNDARY}")
         self._no_store()
         self.end_headers()
-        self.preview.viewer(+1)
+        self.preview.viewer(+1, zones=zones)
         seq = -1
         try:
             while True:
-                seq, jpeg = self.preview.wait_frame(seq)
+                seq, jpeg = self.preview.wait_frame(seq, zones=zones)
                 if jpeg is None:
                     continue
                 self.wfile.write(
@@ -140,4 +170,4 @@ class _Handler(BaseHTTPRequestHandler):
         except (BrokenPipeError, ConnectionResetError):
             pass
         finally:
-            self.preview.viewer(-1)
+            self.preview.viewer(-1, zones=zones)
