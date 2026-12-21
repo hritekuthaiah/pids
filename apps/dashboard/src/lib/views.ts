@@ -7,6 +7,7 @@ import { useQuery } from "@tanstack/react-query";
 
 import type { components } from "@pids/api-client";
 
+import { metresPerDegree } from "../features/map/geo";
 import { pids } from "./api";
 
 /**
@@ -22,8 +23,6 @@ export function imageSize(view: NodeView): [number, number] {
   const [w = 1, h = 1] = view.image_size;
   return [w, h];
 }
-
-const M_PER_DEG_LAT = 111_320;
 
 /** Image pixel -> site metres (east, north), or null at or above the horizon. */
 export function pixelToGround(view: NodeView, x: number, y: number): [number, number] | null {
@@ -43,10 +42,114 @@ export function pixelToGround(view: NodeView, x: number, y: number): [number, nu
 
 /** Site metres -> [lon, lat] on the local tangent plane, as the site itself defines it. */
 export function groundToLngLat(view: NodeView, east: number, north: number): [number, number] {
-  const lat = view.origin.lat + north / M_PER_DEG_LAT;
-  const lon =
-    view.origin.lon + east / (M_PER_DEG_LAT * Math.cos((view.origin.lat * Math.PI) / 180));
-  return [lon, lat];
+  // the same ellipsoid the server uses: a spherical degree is 0.6% off, 6 cm across 10 m
+  const per = metresPerDegree(view.origin.lat);
+  return [view.origin.lon + east / per.lon, view.origin.lat + north / per.lat];
+}
+
+/** [lon, lat] -> site metres: the inverse of `groundToLngLat`. */
+export function lngLatToGround(view: NodeView, [lon, lat]: [number, number]): [number, number] {
+  const per = metresPerDegree(view.origin.lat);
+  return [(lon - view.origin.lon) * per.lon, (lat - view.origin.lat) * per.lat];
+}
+
+type Vec3 = [number, number, number];
+
+/**
+ * Site metres -> homogeneous image coordinates, scaled so the third component is the
+ * depth relative to the picture's bottom centre: positive in front of the camera.
+ */
+function groundToImage(view: NodeView): ((ground: [number, number]) => Vec3) | null {
+  const [a = 0, b = 0, c = 0] = view.homography[0] ?? [];
+  const [d = 0, e = 0, f = 0] = view.homography[1] ?? [];
+  const [g = 0, h = 0, i = 0] = view.homography[2] ?? [];
+  const det = a * (e * i - f * h) - b * (d * i - f * g) + c * (d * h - e * g);
+  const [width, height] = imageSize(view);
+  const k = (g * (width / 2) + h * (height - 1) + i) / det;
+  if (!Number.isFinite(k) || k === 0) return null;
+  return ([x, y]) => [
+    k * ((e * i - f * h) * x + (c * h - b * i) * y + (b * f - c * e)),
+    k * ((f * g - d * i) * x + (a * i - c * g) * y + (c * d - a * f)),
+    k * ((d * h - e * g) * x + (b * g - a * h) * y + (a * e - b * d)),
+  ];
+}
+
+/** Anything nearer the lens than this share of the bottom-centre depth is cut away. */
+const MIN_DEPTH = 0.02;
+
+/** A point on the map as an image pixel, or null when it is behind the camera. */
+export function lngLatToPixel(view: NodeView, at: [number, number]): [number, number] | null {
+  const p = groundToImage(view)?.(lngLatToGround(view, at));
+  return p && p[2] > MIN_DEPTH ? [p[0] / p[2], p[1] / p[2]] : null;
+}
+
+/**
+ * A ground polygon as the camera sees it. Straight edges stay straight under a homography,
+ * so projecting the corners is exact once the part behind the camera is cut off.
+ */
+export function ringToPixels(view: NodeView, ring: [number, number][]): [number, number][] {
+  const project = groundToImage(view);
+  if (!project) return [];
+  const points = ring.map((p) => project(lngLatToGround(view, p)));
+  const out: [number, number][] = [];
+  points.forEach((p, n) => {
+    const q = points[(n + 1) % points.length] ?? p;
+    if (p[2] > MIN_DEPTH) out.push([p[0] / p[2], p[1] / p[2]]);
+    if (p[2] > MIN_DEPTH !== q[2] > MIN_DEPTH) {
+      const t = (MIN_DEPTH - p[2]) / (q[2] - p[2]);
+      out.push([(p[0] + t * (q[0] - p[0])) / MIN_DEPTH, (p[1] + t * (q[1] - p[1])) / MIN_DEPTH]);
+    }
+  });
+  return out;
+}
+
+/** Why a spot in the picture cannot be a zone corner. */
+export type NoGround = "horizon" | "range";
+
+/** An image pixel as a zone corner: only floor the camera really covers will do. */
+export function pixelToCorner(view: NodeView, x: number, y: number): [number, number] | NoGround {
+  const [width, height] = imageSize(view);
+  const ground = pixelToGround(view, x, y);
+  const near = pixelToGround(view, width / 2, height - 1);
+  if (!ground || !near) return "horizon";
+  // The footprint is already clipped at the node's range, so its farthest corner is the limit.
+  const reach = Math.max(
+    ...view.footprint.map((p) => {
+      const [east, north] = lngLatToGround(view, [p.lon, p.lat]);
+      return Math.hypot(east - near[0], north - near[1]);
+    }),
+  );
+  if (Math.hypot(ground[0] - near[0], ground[1] - near[1]) > reach * 1.02) return "range";
+  return groundToLngLat(view, ground[0], ground[1]);
+}
+
+/**
+ * Where a pointer is inside an `object-contain` picture, as a share of its width and
+ * height: outside 0..1 means the letterbox around it.
+ */
+export function pointerRatio(
+  box: { left: number; top: number; width: number; height: number },
+  [imgW, imgH]: [number, number],
+  clientX: number,
+  clientY: number,
+): [number, number] {
+  const scale = Math.min(box.width / imgW, box.height / imgH);
+  const w = imgW * scale;
+  const h = imgH * scale;
+  return [
+    (clientX - box.left - (box.width - w) / 2) / w,
+    (clientY - box.top - (box.height - h) / 2) / h,
+  ];
+}
+
+/**
+ * Whether the view was published for the site as it stands. After a relocation the camera
+ * node still reports the old origin until it restarts on the exported file, and zones
+ * drawn through that view would land at the old place.
+ */
+export function viewMatches(view: NodeView, origin: { lat: number; lon: number }): boolean {
+  const [east, north] = lngLatToGround(view, [origin.lon, origin.lat]);
+  return Math.hypot(east, north) < 0.05;
 }
 
 /** A click on the preview, in displayed pixels, as a point on the map. */

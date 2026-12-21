@@ -50,6 +50,8 @@ Do these in order. Steps 4–7 are the ones that go wrong under pressure.
       that corner at its real size. Fix any corner with the **Corners** table (type
       latitude/longitude) or drag it; **Add a zone from coordinates** takes a pasted
       survey list.
+      Indoors, press **Draw on camera** (it needs the calibrated edge node running) and
+      click the zone's corners on the floor in the picture; click the first corner to close.
    4. **Save zones**, then **keep it**: `make site-export` writes it into
       `config/sites/demo-room.yaml`. Without this the next `make demo` re-seeds the
       placeholder, *and* the camera node keeps reading the old origin (its footprint and

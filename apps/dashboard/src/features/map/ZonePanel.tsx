@@ -33,6 +33,7 @@ export function ZonePanel({
   onAddCorner,
   onRemoveCorner,
   onAddZone,
+  surface = "map",
   saving,
   error,
 }: {
@@ -51,6 +52,8 @@ export function ZonePanel({
   onAddCorner: (id: string, after: number) => void;
   onRemoveCorner: (id: string, index: number) => void;
   onAddZone: (kind: ZoneKind, ring: LngLat[]) => void;
+  /** Where the operator is clicking, so the hint names the right place. */
+  surface?: "map" | "camera picture";
   saving: boolean;
   error: string | null;
 }) {
@@ -81,7 +84,7 @@ export function ZonePanel({
 
       {drawing ? (
         <p className="text-xs text-fg-muted">
-          Click the map to place corners
+          Click the {surface} to place corners
           {state.drawing && state.drawing.length >= 3
             ? " · double-click or Enter to close"
             : ` · ${String(3 - (state.drawing?.length ?? 0))} more`}
@@ -106,7 +109,7 @@ export function ZonePanel({
         </div>
       )}
 
-      <ul className="flex max-h-56 flex-col gap-1 overflow-y-auto">
+      <ul className="flex max-h-56 shrink-0 flex-col gap-1 overflow-y-auto">
         {state.drafts.map((d) => (
           <ZoneRow
             key={d.id}

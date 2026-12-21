@@ -49,6 +49,13 @@ export const KIND_LABEL: Record<ZoneKind, string> = {
   containment: "Containment",
 };
 
+/** Zone outline colours, the same on the map and on the camera picture. */
+export const ZONE_HEX: Record<ZoneKind, string> = {
+  warning: "#ff8a1f",
+  critical: "#ff3b3b",
+  containment: "#b48cff",
+};
+
 /** The smallest polygon worth keeping: three distinct corners. */
 export const MIN_VERTICES = 3;
 

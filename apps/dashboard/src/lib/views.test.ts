@@ -1,6 +1,17 @@
 import { describe, expect, it } from "vitest";
 
-import { footprintGeoJSON, pixelToGround, previewPointToLngLat, type NodeView } from "./views";
+import {
+  footprintGeoJSON,
+  groundToLngLat,
+  lngLatToPixel,
+  pixelToCorner,
+  pixelToGround,
+  pointerRatio,
+  previewPointToLngLat,
+  ringToPixels,
+  viewMatches,
+  type NodeView,
+} from "./views";
 
 /**
  * A camera 2.5 m up, looking north and 28 degrees down, at the demo-room origin. The
@@ -63,5 +74,54 @@ describe("camera views", () => {
     const ring = (fc.features[0]?.geometry as GeoJSON.Polygon).coordinates[0] ?? [];
     expect(ring).toHaveLength(4);
     expect(ring[0]).toEqual(ring[3]);
+  });
+
+  it("takes a corner through the ground and back to the same pixel", () => {
+    for (const [x, y] of [
+      [640, 700],
+      [120, 400],
+      [1100, 520],
+    ] as const) {
+      const at = pixelToCorner(VIEW, x, y);
+      if (typeof at === "string") throw new Error(at);
+      const [px, py] = lngLatToPixel(VIEW, at) ?? [NaN, NaN];
+      expect(px).toBeCloseTo(x, 3);
+      expect(py).toBeCloseTo(y, 3);
+    }
+  });
+
+  it("says why a spot in the picture cannot be a corner", () => {
+    expect(pixelToCorner(VIEW, 640, -200)).toBe("horizon");
+    // the footprint reaches about 11 m; just under the horizon is far beyond that
+    expect(pixelToCorner(VIEW, 640, -110)).toBe("range");
+  });
+
+  it("cuts a zone off at the camera instead of flipping it across the picture", () => {
+    const corner = (e: number, n: number) => groundToLngLat(VIEW, e, n);
+    expect(lngLatToPixel(VIEW, corner(0, -3))).toBeNull();
+    // two corners ahead of the lens and two behind it
+    const ring = [corner(-1, 4), corner(1, 4), corner(1, -3), corner(-1, -3)];
+    const pixels = ringToPixels(VIEW, ring);
+    expect(pixels).toHaveLength(4);
+    const below = pixels.filter(([, y]) => y > 720);
+    expect(below).toHaveLength(2); // the cut edge leaves through the bottom of the frame
+    expect(ringToPixels(VIEW, [corner(-1, -3), corner(1, -3), corner(0, -5)])).toEqual([]);
+  });
+
+  it("places metres on the ellipsoid the server measures zones with", () => {
+    const [lon, lat] = groundToLngLat(VIEW, 100, 100);
+    expect(100 / (lat - VIEW.origin.lat)).toBeCloseTo(110_633, -1);
+    expect(100 / (lon - VIEW.origin.lon)).toBeCloseTo(108_366, -1);
+  });
+
+  it("measures a pointer against the picture, not the letterbox round it", () => {
+    const box = { left: 100, top: 50, width: 1280, height: 920 }; // 100 px bars above and below
+    expect(pointerRatio(box, [1280, 720], 740, 510)).toEqual([0.5, 0.5]);
+    expect(pointerRatio(box, [1280, 720], 740, 100)[1]).toBeLessThan(0);
+  });
+
+  it("knows when the site moved away from under the camera's calibration", () => {
+    expect(viewMatches(VIEW, { lat: 13.262, lon: 77.42 })).toBe(true);
+    expect(viewMatches(VIEW, { lat: 13.26201, lon: 77.42 })).toBe(false);
   });
 });
