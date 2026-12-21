@@ -44,11 +44,13 @@ async def record_event(session: AsyncSession, ev: AlertEvent) -> m.Alert:
         row.last_assessment = snapshot
         row.position = _point(a)
         row.score = a.score
-        row.zone_id = a.zone_id or row.zone_id
         row.tag_id = a.tag_id
         if ev.kind is AlertEventKind.ESCALATED:
             row.level = ev.level.value
             row.reason = ev.reason
+            # The zone that was breached, not wherever the entity has wandered since: the
+            # last known zone and position stay in last_assessment.
+            row.zone_id = a.zone_id or row.zone_id
             if ThreatLevel(ev.level) > ThreatLevel(row.max_level):
                 row.max_level = ev.level.value
             if row.status in (m.AlertStatus.RESOLVED, m.AlertStatus.FALSE_ALARM):
