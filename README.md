@@ -1,6 +1,7 @@
 # PIDS — Autonomous Perimeter Intrusion Detection System
 
-[![CI](https://github.com/hritekuthaiah/pids/actions/workflows/ci.yml/badge.svg)](https://github.com/hritekuthaiah/pids/actions/workflows/ci.yml)
+[![CI](https://github.com/hritekuthaiah/pids/actions/workflows/ci.yml/badge.svg?branch=develop)](https://github.com/hritekuthaiah/pids/actions/workflows/ci.yml)
+[![CD](https://github.com/hritekuthaiah/pids/actions/workflows/cd.yml/badge.svg)](https://github.com/hritekuthaiah/pids/actions/workflows/cd.yml)
 [![CodeQL](https://github.com/hritekuthaiah/pids/actions/workflows/codeql.yml/badge.svg)](https://github.com/hritekuthaiah/pids/actions/workflows/codeql.yml)
 [![License: AGPL v3](https://img.shields.io/badge/License-AGPL_v3-blue.svg)](LICENSE)
 
