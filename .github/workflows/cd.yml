@@ -1,24 +1,22 @@
-# Continuous deployment (ADR-0015): every commit on main that passes CI is published as
+# Continuous deployment (ADR-0015): a push to main runs every CI check, is published as
 # images, tested in a browser as published, and put live on the hosted demo.
 name: CD
 
 on:
-  # Only `push` runs of CI on main count (see `publish`): a fork can name its branch main.
-  workflow_run:
-    workflows: [CI]
-    types: [completed]
+  push:
     branches: [main]
 
 permissions:
   contents: read
 
-env:
-  SHA: ${{ github.event.workflow_run.head_sha }}
-
 jobs:
+  ci:
+    name: CI
+    uses: ./.github/workflows/ci.yml
+
   publish:
     name: Publish ${{ matrix.image }}
-    if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'
+    needs: ci
     runs-on: ubuntu-24.04-arm # the hosted machine is arm64
     timeout-minutes: 20
     permissions:
@@ -32,8 +30,6 @@ jobs:
           - { image: pids-postgres, context: infra/postgres, file: infra/postgres/Dockerfile }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ env.SHA }}
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
@@ -45,7 +41,7 @@ jobs:
           context: ${{ matrix.context }}
           file: ${{ matrix.file }}
           push: true
-          tags: ghcr.io/${{ github.repository_owner }}/${{ matrix.image }}:${{ env.SHA }}
+          tags: ghcr.io/${{ github.repository_owner }}/${{ matrix.image }}:${{ github.sha }}
           labels: org.opencontainers.image.source=https://github.com/${{ github.repository }}
           cache-from: type=gha,scope=${{ matrix.image }}
           cache-to: type=gha,mode=max,scope=${{ matrix.image }}
@@ -60,8 +56,6 @@ jobs:
       packages: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ env.SHA }}
       - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
@@ -78,7 +72,7 @@ jobs:
       - name: Start the stack from the published images
         run: |
           make env
-          . infra/deploy/images.sh "$SHA"
+          . infra/deploy/images.sh "$GITHUB_SHA"
           env | grep '^PIDS_.*_IMAGE=' >> "$GITHUB_ENV"
           docker compose --profile app pull --quiet db redis mqtt migrate console
           docker compose --profile app up -d --no-build --wait
@@ -126,8 +120,6 @@ jobs:
       HOSTED_URL: ${{ vars.HOSTED_URL }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ env.SHA }}
       - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
           role-to-assume: ${{ vars.AWS_DEPLOY_ROLE }}
@@ -135,7 +127,7 @@ jobs:
       - name: Deploy, or leave it for the next start
         run: |
           if [ "$(infra/deploy/hosted.sh status)" = running ]; then
-            infra/deploy/hosted.sh deploy "$SHA"
+            infra/deploy/hosted.sh deploy "$GITHUB_SHA"
           else
             echo "::notice::The hosted demo is stopped. The Hosted demo workflow deploys main when it starts it."
           fi

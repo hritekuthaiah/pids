@@ -28,8 +28,8 @@ current `main` is live with a clean alert log. Run it again with `stop` afterwar
 
 ## What happens on a merge to `main`
 
-1. **CI** runs every check, including the browser tests.
-2. **CD** publishes the images, tests them in a browser, and deploys them if the machine is
+1. The **CD** workflow runs every CI check again, including the browser tests.
+2. It publishes the images, tests them in a browser, and deploys them if the machine is
    running. A stopped machine picks the version up at its next start.
 3. If the new version is not healthy within five minutes, the machine goes back to the
    previous one and the run fails.
