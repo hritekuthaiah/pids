@@ -25,7 +25,7 @@ BLE phone badges with evidence-based linking (ADR-0012), MQTT over TLS, observab
 
 ## Definition of done (every milestone)
 
-- Code merged to `main` through a PR with green CI (lint, strict types, tests, scans)
+- Code merged to `develop` through a PR with green CI (lint, strict types, tests, scans)
 - Tests cover the new behaviour
 - Docs/ADRs updated; requirement IDs referenced in the PR
 - Demo path for the milestone verified end-to-end
