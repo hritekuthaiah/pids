@@ -56,6 +56,7 @@ pnpm --filter @pids/dashboard dev   # dashboard on :5173 (proxies /api and /ws)
 make check            # Python: ruff + mypy --strict + unit tests
 make test-int         # integration tests on the running stack (isolated pids_test DB)
 pnpm typecheck && pnpm lint && pnpm test && pnpm format:check   # TypeScript workspace
+make e2e              # browser UI tests (Playwright) on the running stack; site-alpha only, closes its alerts
 pnpm gen:api          # after any API/schema change — CI fails on stale types
 make train            # behaviour model + decision model (~2 min)
 make edge-model       # export YOLO26n to ONNX (isolated uvx env; PyTorch never enters the workspace)

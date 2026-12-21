@@ -32,6 +32,20 @@ make check     # what CI runs
 make hooks     # every pre-commit hook over the whole repo
 ```
 
+### UI tests
+
+```bash
+pnpm --filter @pids/dashboard exec playwright install chromium   # once
+make up-all    # the built console on the real stack, site-alpha
+make e2e       # about 3 minutes; one file: make e2e ARGS=map
+```
+
+The tests live in `apps/dashboard/e2e` and drive the console in Chromium while a simulated
+intruder walks in. They close open alerts and rename a zone and back, so they refuse any
+site but `site-alpha`. Find elements by role and label, as an operator would. A failure
+leaves a trace and a screenshot in `apps/dashboard/playwright-report`; these can hold your
+local passphrases, so do not share them.
+
 ## Standards
 
 - **Python:** 3.12, `ruff` (lint + format), `mypy --strict`, `pytest`. Timezone-aware
