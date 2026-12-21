@@ -19,7 +19,8 @@ docker manifest inspect "$PIDS_SERVER_IMAGE" > /dev/null \
 parameters=()
 if ! aws cloudformation describe-stacks --stack-name "$stack" > /dev/null 2>&1; then
   # Only on creation: an account has one GitHub provider, and this stack may come to own it.
-  if aws iam list-open-id-connect-providers --output text | grep -q token.actions.githubusercontent.com; then
+  providers=$(aws iam list-open-id-connect-providers --output text)
+  if [[ $providers == *token.actions.githubusercontent.com* ]]; then
     parameters=(--parameter-overrides CreateGitHubProvider=false)
   fi
 fi
@@ -34,9 +35,10 @@ output() {
 # The role trusts only this environment, and the environment opens only to main.
 gh api --silent -X PUT "repos/$repo/environments/hosted-demo" --input - <<< \
   '{"deployment_branch_policy":{"protected_branches":false,"custom_branch_policies":true}}'
-gh api "repos/$repo/environments/hosted-demo/deployment-branch-policies" --jq '.branch_policies[].name' \
-  | grep -qx main \
-  || gh api --silent -X POST "repos/$repo/environments/hosted-demo/deployment-branch-policies" -f name=main
+policies=repos/$repo/environments/hosted-demo/deployment-branch-policies
+if [ "$(gh api "$policies" --jq '.branch_policies[].name')" != main ]; then
+  gh api --silent -X POST "$policies" -f name=main
+fi
 
 gh variable set AWS_REGION --body "$region"
 gh variable set AWS_DEPLOY_ROLE --body "$(output DeployRoleArn)"

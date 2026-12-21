@@ -28,7 +28,8 @@ services:
     image: ${PIDS_SERVER_IMAGE:-pids/server:dev}
     pull_policy: never # pulled with the migrate service
     restart: unless-stopped
-    command: ["pids-sim", "live", "--family", "intrusion-foot", "--loop"]
+    # the scenarios `make e2e` uses: both reach the compound, about 110 s in
+    command: ["pids-sim", "live", "--family", "intrusion-foot", "--seed", "249", "--duration", "150", "--loop"]
     env_file: .env
     environment: { MQTT_HOST: mqtt }
     healthcheck: { disable: true } # the image's own check is for the API
