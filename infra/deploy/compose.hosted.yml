@@ -32,7 +32,14 @@ services:
     command: ["pids-sim", "live", "--family", "intrusion-foot", "--seed", "249", "--duration", "150", "--loop"]
     env_file: .env
     environment: { MQTT_HOST: mqtt }
-    healthcheck: { disable: true } # the image's own check is for the API
+    # The image's own check is for the API. `up --wait` needs a health state, and a disabled
+    # check never reports one, so check that the simulator is what runs as PID 1.
+    healthcheck:
+      test: ["CMD", "python", "-c", "import sys; sys.exit(b'pids-sim' not in open('/proc/1/cmdline', 'rb').read())"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
     depends_on:
       decision: { condition: service_healthy }
 
