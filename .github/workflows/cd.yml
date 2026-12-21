@@ -1,0 +1,141 @@
+# Continuous deployment (ADR-0015): every commit on main that passes CI is published as
+# images, tested in a browser as published, and put live on the hosted demo.
+name: CD
+
+on:
+  # Only `push` runs of CI on main count (see `publish`): a fork can name its branch main.
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  contents: read
+
+env:
+  SHA: ${{ github.event.workflow_run.head_sha }}
+
+jobs:
+  publish:
+    name: Publish ${{ matrix.image }}
+    if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'
+    runs-on: ubuntu-24.04-arm # the hosted machine is arm64
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      matrix:
+        include:
+          - { image: pids-server, context: ".", file: apps/server/Dockerfile }
+          - { image: pids-console, context: ".", file: apps/dashboard/Dockerfile }
+          - { image: pids-postgres, context: infra/postgres, file: infra/postgres/Dockerfile }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.SHA }}
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: ${{ matrix.context }}
+          file: ${{ matrix.file }}
+          push: true
+          tags: ghcr.io/${{ github.repository_owner }}/${{ matrix.image }}:${{ env.SHA }}
+          labels: org.opencontainers.image.source=https://github.com/${{ github.repository }}
+          cache-from: type=gha,scope=${{ matrix.image }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.image }}
+
+  verify:
+    name: Test the published images
+    needs: publish
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.SHA }}
+      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: pnpm
+      - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
+        with:
+          enable-cache: true
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - name: Start the stack from the published images
+        run: |
+          make env
+          . infra/deploy/images.sh "$SHA"
+          env | grep '^PIDS_.*_IMAGE=' >> "$GITHUB_ENV"
+          docker compose --profile app pull --quiet db redis mqtt migrate console
+          docker compose --profile app up -d --no-build --wait
+      - name: UI tests
+        run: |
+          uv sync --all-packages --frozen
+          pnpm install --frozen-lockfile
+          pnpm --filter @pids/dashboard exec playwright install --with-deps chromium
+          make e2e
+      - name: The hosted configuration comes up behind HTTPS
+        env:
+          SITE_ADDRESS: localhost
+        run: |
+          docker compose -f docker-compose.yml -f infra/deploy/compose.hosted.yml --profile app \
+            up -d --no-build --wait
+          curl --insecure --fail --silent --show-error --retry 10 --retry-all-errors --retry-delay 2 \
+            https://localhost/healthz
+      - name: Logs on failure
+        if: failure()
+        run: docker compose --profile app logs --no-color
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: playwright-report-published
+          path: apps/dashboard/playwright-report
+          if-no-files-found: ignore
+
+  deploy:
+    name: Deploy to the hosted demo
+    needs: verify
+    # set by `make hosted-up`; until then the pipeline ends with tested, published images
+    if: vars.HOSTED_INSTANCE_ID != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment:
+      name: hosted-demo
+      url: ${{ vars.HOSTED_URL }}
+    concurrency: hosted-demo
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      HOSTED_INSTANCE_ID: ${{ vars.HOSTED_INSTANCE_ID }}
+      HOSTED_DEPLOY_DOCUMENT: ${{ vars.HOSTED_DEPLOY_DOCUMENT }}
+      HOSTED_URL: ${{ vars.HOSTED_URL }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.SHA }}
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE }}
+          aws-region: ${{ vars.AWS_REGION }}
+      - name: Deploy, or leave it for the next start
+        run: |
+          if [ "$(infra/deploy/hosted.sh status)" = running ]; then
+            infra/deploy/hosted.sh deploy "$SHA"
+          else
+            echo "::notice::The hosted demo is stopped. The Hosted demo workflow deploys main when it starts it."
+          fi

@@ -1,0 +1,231 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  PIDS hosted demo (PLT-12): one small arm64 machine running the whole compose stack behind
+  HTTPS, and a role GitHub Actions assumes to deploy to it. One machine and no load balancer
+  or managed database, because it is switched on for a demo and off afterwards; nothing on
+  it is worth keeping except its generated secrets, which live in Parameter Store.
+
+Metadata:
+  AWSToolsMetrics:
+    AWSAgentToolkit: aws-cloudformation@3
+
+Parameters:
+  Repository:
+    Type: String
+    Default: hritekuthaiah/pids
+    AllowedPattern: "[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+"
+    Description: Public GitHub repository, as owner/name.
+  InstanceType:
+    Type: String
+    Default: t4g.small
+    AllowedValues: [t4g.small, t4g.medium]
+    Description: arm64 only; CD publishes arm64 images.
+  DomainName:
+    Type: String
+    Default: ""
+    Description: Your own host name, already pointing at the machine. Empty uses <address>.sslip.io.
+  CreateGitHubProvider:
+    Type: String
+    Default: "true"
+    AllowedValues: ["true", "false"]
+    Description: An account has one GitHub OIDC provider; say false if it already exists.
+  Image:
+    Type: AWS::SSM::Parameter::Value<AWS::EC2::Image::Id>
+    Default: /aws/service/canonical/ubuntu/server/24.04/stable/current/arm64/hvm/ebs-gp3/ami-id
+
+Conditions:
+  NewProvider: !Equals [!Ref CreateGitHubProvider, "true"]
+  OwnDomain: !Not [!Equals [!Ref DomainName, ""]]
+
+Resources:
+  Address:
+    Type: AWS::EC2::EIP
+    Properties:
+      Domain: vpc
+
+  Firewall:
+    Type: AWS::EC2::SecurityGroup
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: A public web page, so 80 and 443 are open to everyone; 80 only answers certificate checks and redirects.
+        must: Nothing else inbound. There is no SSH; administration goes through SSM.
+    Properties:
+      GroupDescription: PIDS hosted demo - web only
+      SecurityGroupIngress:
+        - { IpProtocol: tcp, FromPort: 80, ToPort: 80, CidrIp: 0.0.0.0/0, Description: HTTP redirect and certificate checks }
+        - { IpProtocol: tcp, FromPort: 443, ToPort: 443, CidrIp: 0.0.0.0/0, Description: HTTPS }
+
+  HostRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { Service: ec2.amazonaws.com }
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - !Sub arn:${AWS::Partition}:iam::aws:policy/AmazonSSMManagedInstanceCore
+      Policies:
+        - PolicyName: own-secrets
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: [ssm:GetParameter, ssm:PutParameter]
+                Resource: !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/${AWS::StackName}/env
+
+  HostProfile:
+    Type: AWS::IAM::InstanceProfile
+    Properties:
+      Roles: [!Ref HostRole]
+
+  Host:
+    Type: AWS::EC2::Instance
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Everything on one machine keeps the cost to one small instance that can be stopped.
+        must: Keep the metadata hop limit at 1, so a container cannot reach the machine's own credentials.
+        mutability: A newer Ubuntu image replaces the machine on a stack update. Logins survive (Parameter Store); alert history does not.
+    Properties:
+      ImageId: !Ref Image
+      InstanceType: !Ref InstanceType
+      IamInstanceProfile: !Ref HostProfile
+      SecurityGroupIds: [!GetAtt Firewall.GroupId]
+      MetadataOptions: { HttpTokens: required, HttpPutResponseHopLimit: 1 }
+      BlockDeviceMappings:
+        - DeviceName: /dev/sda1
+          Ebs: { VolumeSize: 20, VolumeType: gp3, Encrypted: true, DeleteOnTermination: true }
+      Tags:
+        - { Key: Name, Value: !Ref AWS::StackName }
+      UserData:
+        Fn::Base64: !Sub
+          - |
+            #!/bin/bash
+            set -uxo pipefail
+            export AWS_DEFAULT_REGION=${AWS::Region} HOME=/root
+            setup() {
+              set -e
+              fallocate -l 2G /swapfile && chmod 600 /swapfile && mkswap /swapfile && swapon /swapfile
+              echo '/swapfile none swap sw 0 0' >> /etc/fstab
+              apt-get update
+              DEBIAN_FRONTEND=noninteractive apt-get install -y docker.io docker-compose-v2 git make
+              snap install aws-cli --classic
+              export PATH=$PATH:/snap/bin
+              git clone https://github.com/${Repository}.git /opt/pids
+              # the address is attached after the machine starts; certificates need it
+              for _ in $(seq 60); do [ "$(curl -s https://checkip.amazonaws.com)" = "${Address}" ] && break; sleep 5; done
+              /opt/pids/infra/deploy/host-setup.sh "${Site}" "/${AWS::StackName}/env"
+            }
+            (setup); result=$?
+            python3 -m venv /opt/cfn 2>/dev/null || { apt-get install -y python3-venv && python3 -m venv /opt/cfn; }
+            /opt/cfn/bin/pip install -q https://s3.amazonaws.com/cloudformation-examples/aws-cfn-bootstrap-py3-latest.tar.gz
+            /opt/cfn/bin/cfn-signal -e $result --stack ${AWS::StackName} --resource Ready --region ${AWS::Region}
+          - Site: !If
+              - OwnDomain
+              - !Ref DomainName
+              - !Sub ["${Dashed}.sslip.io", { Dashed: !Join ["-", !Split [".", !Ref Address]] }]
+
+  AddressOnHost:
+    Type: AWS::EC2::EIPAssociation
+    Properties:
+      AllocationId: !GetAtt Address.AllocationId
+      InstanceId: !Ref Host
+
+  Ready:
+    Type: AWS::CloudFormation::WaitCondition
+    DependsOn: AddressOnHost
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: The stack is done when the demo answers, not when the machine boots.
+        must: Stay separate from Host. A signal on Host would hold back the address the machine is waiting for.
+    CreationPolicy:
+      ResourceSignal: { Timeout: PT20M }
+
+  DeployDocument:
+    Type: AWS::SSM::Document
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: CI may run this one script with a commit id and nothing else; AWS-RunShellScript would hand it a root shell.
+        must: Keep the parameter pattern anchored to a full commit id; it is placed in a shell command.
+    Properties:
+      DocumentType: Command
+      DocumentFormat: YAML
+      TargetType: /AWS::EC2::Instance
+      UpdateMethod: NewVersion
+      Content:
+        schemaVersion: "2.2"
+        description: Put one commit of main live on the PIDS hosted demo.
+        parameters:
+          Sha: { type: String, description: Full commit id, allowedPattern: "^[0-9a-f]{40}$" }
+        mainSteps:
+          - action: aws:runShellScript
+            name: deploy
+            inputs:
+              timeoutSeconds: "1200"
+              runCommand: ["/opt/pids/infra/deploy/host-deploy.sh {{ Sha }}"]
+
+  GitHubProvider:
+    Type: AWS::IAM::OIDCProvider
+    Condition: NewProvider
+    Properties:
+      Url: https://token.actions.githubusercontent.com
+      ClientIdList: [sts.amazonaws.com]
+
+  DeployRole:
+    Type: AWS::IAM::Role
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: GitHub Actions signs in with a short-lived token, so no AWS key is stored anywhere.
+        must: Keep the subject tied to the hosted-demo environment, which GitHub only opens to the main branch.
+    Properties:
+      MaxSessionDuration: 3600
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Federated: !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:oidc-provider/token.actions.githubusercontent.com
+            Action: sts:AssumeRoleWithWebIdentity
+            Condition:
+              StringEquals:
+                token.actions.githubusercontent.com:aud: sts.amazonaws.com
+                token.actions.githubusercontent.com:sub: !Sub repo:${Repository}:environment:hosted-demo
+      Policies:
+        - PolicyName: run-the-demo
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: [ec2:StartInstances, ec2:StopInstances]
+                Resource: !Sub arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:instance/${Host}
+              - Effect: Allow
+                Action: ssm:SendCommand
+                Resource:
+                  - !Sub arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:instance/${Host}
+                  - !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:document/${DeployDocument}
+              - Effect: Allow # these actions have no resource-level permissions
+                Action: [ec2:DescribeInstances, ec2:DescribeInstanceStatus, ssm:GetCommandInvocation]
+                Resource: "*"
+
+Outputs:
+  Url:
+    Description: The hosted demo.
+    Value: !Sub
+      - https://${Site}
+      - Site: !If
+          - OwnDomain
+          - !Ref DomainName
+          - !Sub ["${Dashed}.sslip.io", { Dashed: !Join ["-", !Split [".", !Ref Address]] }]
+  InstanceId:
+    Description: The machine CD deploys to.
+    Value: !Ref Host
+  DeployDocumentName:
+    Description: The only command CI may run on it.
+    Value: !Ref DeployDocument
+  DeployRoleArn:
+    Description: The role GitHub Actions assumes.
+    Value: !GetAtt DeployRole.Arn
+  SecretsParameter:
+    Description: Where the machine keeps its generated logins (encrypted).
+    Value: !Sub /${AWS::StackName}/env

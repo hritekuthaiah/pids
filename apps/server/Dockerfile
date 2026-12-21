@@ -1,5 +1,6 @@
 # syntax=docker/dockerfile:1.7
-# PIDS server image — one image, three processes (pids-api / pids-decision / pids-worker).
+# PIDS server image — one image, three processes (pids-api / pids-decision / pids-worker),
+# plus the simulator the hosted demo runs in place of cameras (pids-sim live).
 # Build context: repository root (uv workspace).
 
 FROM ghcr.io/astral-sh/uv:0.11.28-python3.12-trixie-slim AS build
@@ -15,7 +16,7 @@ COPY apps/server/pyproject.toml apps/server/README.md apps/server/
 # every workspace member's manifest must exist for uv to read the workspace
 COPY apps/edge/pyproject.toml apps/edge/README.md apps/edge/
 RUN --mount=type=cache,target=/root/.cache/uv \
-    uv sync --frozen --no-dev --no-install-workspace --package pids-server
+    uv sync --frozen --no-dev --no-install-workspace --package pids-server --package pids-sim
 
 # 2) workspace sources
 COPY packages/core packages/core
@@ -23,7 +24,7 @@ COPY packages/sim packages/sim
 COPY ml/src ml/src
 COPY apps/server apps/server
 RUN --mount=type=cache,target=/root/.cache/uv \
-    uv sync --frozen --no-dev --no-editable --package pids-server
+    uv sync --frozen --no-dev --no-editable --package pids-server --package pids-sim
 # 3) the procedure-retrieval embedding model, baked in so the agent layer works air-gapped
 ENV FASTEMBED_CACHE_PATH=/app/models
 RUN /app/.venv/bin/python -c "from fastembed import TextEmbedding; TextEmbedding('BAAI/bge-small-en-v1.5')"
