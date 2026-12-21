@@ -86,6 +86,13 @@ jobs:
         with:
           recursive: true
       - uses: ludeeus/action-shellcheck@00cae500b08a931fb5698e11e79bfbd38e612a38 # 2.0.0
+      - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
+      - name: Hosted demo — CloudFormation template and compose overlay
+        run: |
+          uvx cfn-lint@1.64.0 infra/deploy/hosted-demo.yaml
+          make env
+          SITE_ADDRESS=demo.example docker compose \
+            -f docker-compose.yml -f infra/deploy/compose.hosted.yml --profile app config --quiet
 
   secrets:
     name: Secret scan

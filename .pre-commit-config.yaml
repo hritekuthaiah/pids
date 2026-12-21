@@ -16,6 +16,8 @@ repos:
         args: [--fix=lf]
       - id: check-yaml
         args: [--allow-multiple-documents]
+        # CloudFormation and compose tags (!Sub, !reset); CI runs their own linters
+        exclude: ^infra/deploy/
       - id: check-toml
       - id: check-json
       - id: check-merge-conflict

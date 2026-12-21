@@ -72,6 +72,23 @@ demo: ## Live demo: demo-room site, API + TLS broker on the LAN, production cons
 	  echo "guard app    server address $$ip:$${API_PORT:-8000}"; \
 	  echo "next         make edge (camera, separate terminal) · make obs (Grafana) · docs/demo/script.md"
 
+.PHONY: release-pr
+release-pr: ## Open the develop -> main pull request; merging it (merge commit) releases and deploys
+	gh pr create --base main --head develop --title "chore: release develop to main" --body "Merge with a **merge commit** (ADR-0015)."
+
+.PHONY: sync-develop
+sync-develop: ## After a release, open main -> develop so develop holds the merge commit and changelog
+	gh pr create --base develop --head main --title "chore: sync develop with main" --body "Merge with a **merge commit** (ADR-0015)."
+
+.PHONY: hosted-up
+hosted-up: ## Create or update the hosted demo on AWS (needs `aws login`), and connect CD to it
+	infra/deploy/provision.sh
+
+.PHONY: hosted-logins
+hosted-logins: ## Save the hosted demo's generated logins to .env.hosted (git-ignored, readable only by you)
+	@umask 077 && aws ssm get-parameter --name /$(or $(STACK),pids-hosted)/env --with-decryption \
+	  --query Parameter.Value --output text | grep '^SEED_' > .env.hosted && echo "wrote .env.hosted"
+
 .PHONY: site-export
 site-export: ## Keep what you drew in the console: write the live site to its YAML (SITE=<id> for another); edge nodes read that file
 	@set -a && . ./.env && set +a; \

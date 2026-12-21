@@ -1,0 +1,46 @@
+# Switch the hosted demo on for a demo and off afterwards (PLT-12): Actions -> Hosted demo ->
+# Run workflow, from a phone if need be. Starting it also puts the current main live.
+name: Hosted demo
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: Start it before a demo, stop it after
+        type: choice
+        options: [start, stop]
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  switch:
+    name: ${{ inputs.action }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment:
+      name: hosted-demo
+      url: ${{ vars.HOSTED_URL }}
+    concurrency: hosted-demo
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      HOSTED_INSTANCE_ID: ${{ vars.HOSTED_INSTANCE_ID }}
+      HOSTED_DEPLOY_DOCUMENT: ${{ vars.HOSTED_DEPLOY_DOCUMENT }}
+      HOSTED_URL: ${{ vars.HOSTED_URL }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE }}
+          aws-region: ${{ vars.AWS_REGION }}
+      - name: Start and deploy main
+        if: inputs.action == 'start'
+        run: |
+          infra/deploy/hosted.sh start
+          infra/deploy/hosted.sh deploy "$GITHUB_SHA"
+      - name: Stop
+        if: inputs.action == 'stop'
+        run: infra/deploy/hosted.sh stop
