@@ -134,6 +134,11 @@ Demo logins are the `SEED_*` passwords in `.env` (never print them).
 - Zone geometry is stored in **local metres** relative to the site origin; the API speaks
   **WGS84** in both directions. The editor sends rings as `[lon, lat]`, open (no repeated
   closing vertex): the server closes them.
+- *Edit zones → Draw on camera* draws on the camera picture instead of the map (the useful
+  one at room scale): clicks go through the published homography, so the result is the same
+  ground polygon. The console overlays the live zones itself and asks the edge for
+  `?zones=off`; the outlines the edge burns in come from the YAML it started with. After a
+  relocation it refuses to draw until the edge restarts on the exported file.
 - Zone edits are validated by `SiteConfig`, so the rules hold at runtime: ids unique, at
   least one critical zone, and no asset tag left pointing at a deleted containment zone
   (that check fires first — site-alpha's `crate-07` calls `armoury` home).

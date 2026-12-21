@@ -1,115 +1,26 @@
 import clsx from "clsx";
-import { useEffect, useId, useState, type MouseEvent } from "react";
+import { useId, useState, type MouseEvent } from "react";
 
 import { Panel } from "../../components/ui";
-import { imageSize, previewPointToLngLat, useNodeViews } from "../../lib/views";
+import { EDGE_NODE_ID, EDGE_PREVIEW_URL, withoutZones } from "../../lib/camera";
+import { useFeed, type FeedState } from "../../lib/feed";
+import {
+  imageSize,
+  pointerRatio,
+  previewPointToLngLat,
+  useNodeViews,
+  viewMatches,
+} from "../../lib/views";
 import { useLive } from "../../state/live";
+import { CameraZones } from "../map/CameraZones";
+import type { Draft, Origin } from "../map/editor";
 import { PhoneCameras } from "./PhoneCameras";
-import { EDGE_PREVIEW_URL, attemptUrl, snapshotUrl } from "../../lib/camera";
-
-const RETRY_MS = 3000;
-/** A stream that connects but delivers no first frame within this is treated as down. */
-const FIRST_FRAME_MS = 8000;
-const PROBE_MS = 5000;
-
-type FeedState = "connecting" | "live" | "offline";
-type Fault = "unreachable" | "no-frames";
 
 const FEED_TONE: Record<FeedState, string> = {
   connecting: "var(--color-elevated)",
   live: "var(--color-phosphor)",
   offline: "var(--color-critical)",
 };
-
-/**
- * While live, load the edge's snapshot endpoint every PROBE_MS. Browsers fire no event
- * when an MJPEG stream dies mid-way (the <img> freezes on its last frame), so a probe
- * that errors, or is still unanswered at the next tick, is how a dead edge shows up.
- * An <img> load needs no CORS and never exposes the pixels to the page.
- */
-function watchLiveness(url: string, onDead: () => void): (() => void) | undefined {
-  const snapshot = snapshotUrl(url);
-  if (!snapshot) return undefined;
-  let pending: HTMLImageElement | null = null;
-  const abandon = () => {
-    if (!pending) return;
-    pending.onload = null;
-    pending.onerror = null;
-    pending.removeAttribute("src");
-    pending = null;
-  };
-  const id = setInterval(() => {
-    if (pending) {
-      abandon();
-      onDead();
-      return;
-    }
-    const probe = new Image();
-    probe.onload = () => {
-      pending = null;
-    };
-    probe.onerror = () => {
-      pending = null;
-      onDead();
-    };
-    probe.src = `${snapshot}?t=${Date.now()}`;
-    pending = probe;
-  }, PROBE_MS);
-  return () => {
-    clearInterval(id);
-    abandon();
-  };
-}
-
-/** Connection state of the preview <img>: the first frame makes it live; an error, no
- *  first frame or a failed liveness probe makes it offline, and while the panel is shown
- *  a fresh attempt follows every RETRY_MS. */
-function useFeed(url: string, shown: boolean) {
-  const [attempt, setAttempt] = useState(0);
-  const [state, setState] = useState<FeedState>("connecting");
-  const [fault, setFault] = useState<Fault>("unreachable");
-
-  useEffect(() => {
-    if (!shown) return;
-    if (state === "live") {
-      return watchLiveness(url, () => {
-        setFault("unreachable");
-        setState("offline");
-      });
-    }
-    const id =
-      state === "offline"
-        ? setTimeout(() => {
-            setAttempt((n) => n + 1);
-            setState("connecting");
-          }, RETRY_MS)
-        : setTimeout(() => {
-            setFault("no-frames");
-            setState("offline");
-          }, FIRST_FRAME_MS);
-    return () => {
-      clearTimeout(id);
-    };
-  }, [shown, state, url, attempt]);
-
-  return {
-    state,
-    fault,
-    attempt,
-    src: attemptUrl(url, attempt),
-    onLoad: () => {
-      setState("live");
-    },
-    onError: () => {
-      setFault("unreachable");
-      setState("offline");
-    },
-    reconnect: () => {
-      setAttempt((n) => n + 1);
-      setState("connecting");
-    },
-  };
-}
 
 /**
  * Click a point in the camera image to find it on the map: the edge node publishes the
@@ -123,17 +34,13 @@ function useLocateInImage(siteId: string | undefined, nodeId: string) {
   const view = views.data?.find((v) => v.node_id === nodeId);
 
   return {
-    ready: view !== undefined,
+    view,
     message,
     onClick: (event: MouseEvent<HTMLImageElement>) => {
       if (!view) return;
       // object-contain letterboxes the frame; measure against the drawn image, not the box
       const box = event.currentTarget.getBoundingClientRect();
-      const [imgW, imgH] = imageSize(view);
-      const scale = Math.min(box.width / imgW, box.height / imgH);
-      const drawn = { w: imgW * scale, h: imgH * scale };
-      const x = (event.clientX - box.left - (box.width - drawn.w) / 2) / drawn.w;
-      const y = (event.clientY - box.top - (box.height - drawn.h) / 2) / drawn.h;
+      const [x, y] = pointerRatio(box, imageSize(view), event.clientX, event.clientY);
       if (x < 0 || x > 1 || y < 0 || y > 1) return;
       const hit = previewPointToLngLat(view, x, y);
       if (!hit) {
@@ -154,16 +61,20 @@ function useLocateInImage(siteId: string | undefined, nodeId: string) {
 export function CameraPanel({
   url = EDGE_PREVIEW_URL,
   siteId,
-  nodeId = "edge-01",
+  nodeId = EDGE_NODE_ID,
+  live,
 }: {
   url?: string;
   siteId?: string;
   nodeId?: string;
+  /** The zones in force. Drawn over the picture, so an edit shows without an edge restart. */
+  live?: { zones: Draft[]; origin: Origin };
 }) {
   const [shown, setShown] = useState(true);
-  const feed = useFeed(url, shown);
   const bodyId = useId();
   const locate = useLocateInImage(siteId, nodeId);
+  const overlay = locate.view && live && viewMatches(locate.view, live.origin) ? locate.view : null;
+  const feed = useFeed(overlay ? withoutZones(url) : url, shown);
 
   return (
     <Panel
@@ -209,12 +120,15 @@ export function CameraPanel({
                 className={clsx(
                   "absolute inset-0 size-full object-contain",
                   feed.state === "connecting" && "invisible",
-                  locate.ready && "cursor-crosshair",
+                  locate.view && "cursor-crosshair",
                 )}
                 onLoad={feed.onLoad}
                 onError={feed.onError}
                 onClick={locate.onClick}
               />
+            )}
+            {overlay && live && feed.state === "live" && (
+              <CameraZones view={overlay} zones={live.zones} className="pointer-events-none" />
             )}
             {feed.state === "connecting" && (
               <p className="hud-title absolute inset-0 grid animate-pulse place-items-center">
@@ -249,7 +163,7 @@ export function CameraPanel({
           </p>
         )}
       </div>
-      {locate.ready && (
+      {locate.view && (
         <p className="border-t border-line px-3 py-1.5 text-xs text-fg-dim">
           {locate.message ?? "Click the image to put that spot on the map."}
         </p>

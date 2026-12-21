@@ -9,6 +9,7 @@ import { useCallback, useEffect, useReducer, useRef } from "react";
 import { bounds } from "./geo";
 import {
   MIN_VERTICES,
+  ZONE_HEX,
   initial,
   reduce,
   toGeoJSON,
@@ -22,11 +23,6 @@ import {
 
 const SHAPES = "editor-shapes";
 const VERTICES = "editor-vertices";
-const TONE: Record<ZoneKind, string> = {
-  warning: "#ff8a1f",
-  critical: "#ff3b3b",
-  containment: "#b48cff",
-};
 
 /** Site layers to hide while editing, so the operator sees only their draft. */
 const LIVE_ZONE_LAYERS = [
@@ -41,6 +37,9 @@ const LIVE_ZONE_LAYERS = [
 export interface ZoneEditor {
   state: EditorState;
   draw: (kind: ZoneKind) => void;
+  /** Add a corner to the outline being drawn; the camera picture feeds these in. */
+  vertex: (at: LngLat) => void;
+  finish: () => void;
   select: (id: string | null) => void;
   rename: (id: string, name: string) => void;
   setKind: (id: string, kind: ZoneKind) => void;
@@ -133,6 +132,8 @@ export function useZoneEditor(
         return;
       }
       if (latest.current.drawing) {
+        // the second click of the double-click that closes the outline is not a corner
+        if (e.originalEvent.detail > 1) return;
         dispatch({ t: "vertex", at: at(e) });
         return;
       }
@@ -204,6 +205,12 @@ export function useZoneEditor(
     draw: useCallback((kind: ZoneKind) => {
       dispatch({ t: "draw", kind });
     }, []),
+    vertex: useCallback((at: LngLat) => {
+      dispatch({ t: "vertex", at });
+    }, []),
+    finish: useCallback(() => {
+      dispatch({ t: "finish" });
+    }, []),
     select: useCallback((id: string | null) => {
       dispatch({ t: "select", id });
     }, []),
@@ -253,10 +260,10 @@ const byKind = [
   "match",
   ["get", "kind"],
   "critical",
-  TONE.critical,
+  ZONE_HEX.critical,
   "containment",
-  TONE.containment,
-  TONE.warning,
+  ZONE_HEX.containment,
+  ZONE_HEX.warning,
 ] as const;
 
 function addEditorLayers(map: MapLibreMap): void {
