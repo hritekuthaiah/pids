@@ -96,9 +96,13 @@ services:
       - alembic -c apps/server/alembic.ini upgrade head && pids-admin seed --site "$${PIDS_SITE_CONFIG:-config/sites/site-alpha.yaml}" && pids-admin index-procedures --dir config/sops
     env_file: .env
     environment: &app-env
+      # inside the network the ports are fixed: the *_PORT values in .env are the host's
       POSTGRES_HOST: db
+      POSTGRES_PORT: 5432
       REDIS_HOST: redis
+      REDIS_PORT: 6379
       MQTT_HOST: mqtt
+      MQTT_PORT: 1883
       # the live site; override per run: PIDS_SITE_CONFIG=config/sites/demo-room.yaml make up-all
       PIDS_SITE_CONFIG: ${PIDS_SITE_CONFIG:-config/sites/site-alpha.yaml}
     depends_on:
