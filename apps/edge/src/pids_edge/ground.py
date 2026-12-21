@@ -271,13 +271,30 @@ def footprint(ground: GroundPlane, here: Enu, max_range_m: float, samples: int =
 
 def _usable(ground: GroundPlane, here: Enu, u: float, v: float, max_range_m: float) -> Enu | None:
     """The sample itself, or the furthest usable point below it on the same column."""
-    for step in range(12):
-        # Walk down from the horizon: each step is a 12th of the way to the bottom.
-        y = v + step * (ground.frame_size[1] - 1 - v) / 12.0
+    bottom = ground.frame_size[1] - 1.0
+
+    def at(y: float) -> Enu | None:
         point = ground.to_world(u, y)
-        if point is not None and point.distance_to(here) <= max_range_m:
-            return point
-    return None
+        return point if point is not None and point.distance_to(here) <= max_range_m else None
+
+    best = at(v)
+    if best is not None:
+        return best
+    best = at(bottom)
+    if best is None:
+        return None
+    # The ground only gets nearer further down a column, so bisect to the edge of range.
+    # Fixed steps land well short of it by a different amount in each column, which cut
+    # notches out of the drawn footprint.
+    above, below = v, bottom
+    for _ in range(16):
+        y = (above + below) / 2
+        point = at(y)
+        if point is None:
+            above = y
+        else:
+            below, best = y, point
+    return best
 
 
 def _dedupe(points: list[Enu], min_step_m: float = 0.25) -> list[Enu]:

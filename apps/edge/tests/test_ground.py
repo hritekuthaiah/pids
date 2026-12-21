@@ -7,8 +7,9 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from edge_helpers import SIZE, person_box, project, true_calibration
-from pids_edge.ground import Calibration, GroundPlane, apply, fit
+from edge_helpers import CAM_AT, SIZE, person_box, project, true_calibration
+from pids_core.geo import Enu
+from pids_edge.ground import Calibration, GroundPlane, apply, fit, footprint
 
 
 def test_pose_homography_round_trips_floor_points() -> None:
@@ -105,3 +106,14 @@ def test_calibration_file_round_trip(tmp_path: Path) -> None:
     loaded = Calibration.load(path)
     np.testing.assert_allclose(loaded.matrix, calib.matrix)
     assert loaded.created_at == calib.created_at
+
+
+def test_footprint_reaches_the_edge_of_range_without_notches() -> None:
+    here = Enu(*CAM_AT)
+    outline = footprint(GroundPlane(true_calibration()), here, 12.0)
+    ranges = [p.distance_to(here) for p in outline]
+    assert max(ranges) <= 12.0
+    # The top of the image looks further than 12 m, so the far side is one unbroken arc.
+    far = [i for i, r in enumerate(ranges) if r > 11.9]
+    assert len(far) > 10
+    assert far == list(range(far[0], far[-1] + 1))
