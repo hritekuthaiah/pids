@@ -51,6 +51,8 @@ make edge            # loads MQTT credentials from .env
 ```
 
 Open the preview at <http://127.0.0.1:8090/stream.mjpg> and status at `/status`.
+Add `?zones=off` to `/stream.mjpg` or `/snapshot.jpg` for the same picture without the
+zone outlines, which come from the site YAML as it was at start-up.
 Frames are shown live and never stored. `uv run pids-edge run --source clip.mp4`
 replays a recording through the same pipeline.
 

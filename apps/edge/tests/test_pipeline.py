@@ -10,10 +10,12 @@ import pytest
 from edge_helpers import DEMO_SITE, dets, frame, person_box, true_calibration
 from pids_core.contracts import EntityClass, TrackBatch
 from pids_core.site import Site
+from pids_edge.camera import Frame
 from pids_edge.config import EdgeConfig, GroundConfig
 from pids_edge.detector import Detections
 from pids_edge.ground import GroundPlane
-from pids_edge.pipeline import Annotator, EdgeNode, Rates
+from pids_edge.pipeline import Annotator, EdgeNode, Rates, run
+from pids_edge.preview import PreviewServer
 
 
 class Scripted:
@@ -105,6 +107,53 @@ def test_annotator_draws_zones_and_tracks() -> None:
     assert out.shape == img.shape
     assert out.any()  # something was drawn
     assert not img.any()  # on a copy
+
+
+def test_annotator_can_leave_out_only_the_zones() -> None:
+    node, det = _node([[(2.0, 2.0)]])
+    det.k = 0
+    _, observed = node.process(frame(0))
+    annotator = Annotator(node.site, node.ground, "edge-01")
+
+    def colours(zones: bool) -> set[tuple[int, ...]]:
+        out = annotator.draw(frame(0).image, observed, Rates(), zones=zones)
+        return {tuple(c) for c in np.unique(out.reshape(-1, 3), axis=0).tolist()}
+
+    outlines = {(31, 138, 255), (59, 59, 255)}  # warning, critical
+    kept = {(80, 220, 255), (230, 230, 230), (90, 90, 255)}  # person, fps line, LIVE
+    assert outlines | kept <= colours(zones=True)
+    assert kept <= colours(zones=False)
+    assert not outlines & colours(zones=False)
+
+
+@pytest.mark.parametrize(
+    ("viewers", "with_zones", "without_zones"),
+    [([], 2, 0), ([True], 20, 0), ([False], 2, 20), ([True, False], 20, 20)],
+)
+def test_run_encodes_only_the_picture_being_watched(
+    monkeypatch: pytest.MonkeyPatch, viewers: list[bool], with_zones: int, without_zones: int
+) -> None:
+    class Clip:
+        def __init__(self) -> None:
+            self.frames = iter([frame(k) for k in range(20)])
+
+        def read(self, timeout_s: float = 2.0) -> Frame | None:
+            del timeout_s
+            return next(self.frames, None)
+
+        def close(self) -> None:
+            pass
+
+    monkeypatch.setattr("pids_edge.pipeline.signal.signal", lambda *_: None)
+    node, det = _node([])
+    det.k = 0
+    preview = PreviewServer("127.0.0.1", 0)
+    preview.start()
+    for zones in viewers:
+        preview.viewer(+1, zones=zones)
+    run(node, Clip(), None, preview, model_name="scripted")
+    assert preview.wait_frame(-1, timeout=0)[0] == with_zones
+    assert preview.wait_frame(-1, timeout=0, zones=False)[0] == without_zones
 
 
 def test_rates_smooth_fps() -> None:
