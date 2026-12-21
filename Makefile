@@ -181,6 +181,15 @@ test: ## Run unit tests (no infrastructure needed)
 test-int: ## Run integration tests against the running stack (make up first)
 	set -a && . ./.env && set +a && $(UV) pytest -m integration
 
+# Seeds 249 and 250 both walk a simulated intruder into the compound, about 110 s in.
+.PHONY: e2e
+e2e: ## Browser UI tests on the running stack (make up-all first; closes its alerts); one file: make e2e ARGS=map
+	@set -a && . ./.env && set +a; \
+	  $(UV) pids-sim live --family intrusion-foot --seed 249 --duration 150 --loop & sim=$$!; \
+	  trap 'kill $$sim 2>/dev/null || true' EXIT; \
+	  export E2E_BASE_URL=$${E2E_BASE_URL:-http://localhost:$${CONSOLE_PORT:-8080}}; \
+	  pnpm --filter @pids/dashboard e2e $(ARGS)
+
 .PHONY: cov
 cov: ## Run unit tests with coverage report
 	$(UV) pytest -m "not integration" --cov --cov-report=term-missing --cov-report=xml
