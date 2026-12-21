@@ -1,0 +1,30 @@
+# Work lands on develop; main takes only develop, once it is approved, and the release PR
+# release-please keeps open. A required check on main, so the rule holds without memory.
+name: Branch flow
+
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, edited]
+
+permissions: {}
+
+jobs:
+  branch-flow:
+    name: Branch flow — main takes only develop
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: Check the source branch
+        env:
+          BASE: ${{ github.base_ref }}
+          HEAD: ${{ github.head_ref }}
+          SAME_REPO: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
+        run: |
+          if [ "$BASE" != main ]; then echo "into $BASE: nothing to check"; exit 0; fi
+          if [ "$SAME_REPO" = true ]; then
+            case "$HEAD" in
+              develop | release-please--branches--main*) echo "$HEAD may merge into main"; exit 0 ;;
+            esac
+          fi
+          echo "::error::Only develop merges into main. Point this pull request at develop."
+          exit 1

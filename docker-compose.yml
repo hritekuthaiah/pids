@@ -3,6 +3,8 @@
 #   make up        -> infrastructure only (db, redis, mqtt) for native dev
 #   make up-all    -> + application services (added as they are built)
 #
+# PIDS_*_IMAGE run published images instead of local builds (infra/deploy, CD smoke test).
+#
 # Every service has a healthcheck, and dependants wait on `service_healthy`, so
 # `docker compose up --wait` returns only when the whole stack is usable.
 name: pids
@@ -15,7 +17,7 @@ services:
     <<: *restart
     build:
       context: infra/postgres
-    image: pids/postgres:17-postgis-pgvector
+    image: ${PIDS_DB_IMAGE:-pids/postgres:17-postgis-pgvector}
     environment:
       POSTGRES_USER: ${POSTGRES_USER:?set in .env}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set in .env}
@@ -84,7 +86,7 @@ services:
   # development they can equally run natively (`make dev-*`).
   migrate:
     profiles: [app]
-    image: pids/server:dev
+    image: ${PIDS_SERVER_IMAGE:-pids/server:dev}
     build: { context: ., dockerfile: apps/server/Dockerfile }
     # schema migrations, then an idempotent seed of the site (and of the demo
     # accounts whose SEED_* passwords are present in .env)
@@ -94,9 +96,13 @@ services:
       - alembic -c apps/server/alembic.ini upgrade head && pids-admin seed --site "$${PIDS_SITE_CONFIG:-config/sites/site-alpha.yaml}" && pids-admin index-procedures --dir config/sops
     env_file: .env
     environment: &app-env
+      # inside the network the ports are fixed: the *_PORT values in .env are the host's
       POSTGRES_HOST: db
+      POSTGRES_PORT: 5432
       REDIS_HOST: redis
+      REDIS_PORT: 6379
       MQTT_HOST: mqtt
+      MQTT_PORT: 1883
       # the live site; override per run: PIDS_SITE_CONFIG=config/sites/demo-room.yaml make up-all
       PIDS_SITE_CONFIG: ${PIDS_SITE_CONFIG:-config/sites/site-alpha.yaml}
     depends_on:
@@ -105,7 +111,7 @@ services:
   api:
     <<: *restart
     profiles: [app]
-    image: pids/server:dev
+    image: ${PIDS_SERVER_IMAGE:-pids/server:dev}
     pull_policy: never  # built by the migrate service
     command: ["pids-api"]
     env_file: .env
@@ -121,7 +127,7 @@ services:
   decision:
     <<: *restart
     profiles: [app]
-    image: pids/server:dev
+    image: ${PIDS_SERVER_IMAGE:-pids/server:dev}
     pull_policy: never  # built by the migrate service
     command: ["pids-decision"]
     env_file: .env
@@ -138,7 +144,7 @@ services:
   worker:
     <<: *restart
     profiles: [app]
-    image: pids/server:dev
+    image: ${PIDS_SERVER_IMAGE:-pids/server:dev}
     pull_policy: never  # built by the migrate service
     command: ["pids-worker"]
     env_file: .env
@@ -186,7 +192,7 @@ services:
   console:
     <<: *restart
     profiles: [app]
-    image: pids/console:dev
+    image: ${PIDS_CONSOLE_IMAGE:-pids/console:dev}
     build: { context: ., dockerfile: apps/dashboard/Dockerfile }
     ports:
       # loopback by default; make demo / up-lan expose it for a second screen on the LAN

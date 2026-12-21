@@ -2,8 +2,9 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [develop]
   pull_request:
+  workflow_call: # cd.yml runs these same checks on main, then deploys
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
@@ -86,6 +87,13 @@ jobs:
         with:
           recursive: true
       - uses: ludeeus/action-shellcheck@00cae500b08a931fb5698e11e79bfbd38e612a38 # 2.0.0
+      - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
+      - name: Hosted demo — CloudFormation template and compose overlay
+        run: |
+          uvx cfn-lint@1.64.0 infra/deploy/hosted-demo.yaml
+          make env
+          SITE_ADDRESS=demo.example docker compose \
+            -f docker-compose.yml -f infra/deploy/compose.hosted.yml --profile app config --quiet
 
   secrets:
     name: Secret scan
@@ -137,6 +145,47 @@ jobs:
           uv sync --all-packages --frozen
           set -a && . ./.env && set +a
           uv run --frozen pytest -m integration
+      - name: Logs on failure
+        if: failure()
+        run: docker compose --profile app logs --no-color
+      - name: Tear down
+        if: always()
+        run: docker compose --profile app down -v
+
+  ui:
+    name: UI tests (browser)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: pnpm
+      - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
+        with:
+          enable-cache: true
+      - name: Generate throwaway .env
+        run: make env
+      # Before the install below: the console image copies apps/dashboard, and the
+      # runner's node_modules must not end up in it.
+      - name: Build images and start the full stack
+        run: make up-all
+      - name: Install the simulator, the tests and Chromium
+        run: |
+          uv sync --all-packages --frozen
+          pnpm install --frozen-lockfile
+          pnpm --filter @pids/dashboard exec playwright install --with-deps chromium
+      - name: UI tests
+        run: make e2e
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: playwright-report
+          path: apps/dashboard/playwright-report
+          if-no-files-found: ignore
       - name: Logs on failure
         if: failure()
         run: docker compose --profile app logs --no-color

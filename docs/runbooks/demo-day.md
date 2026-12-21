@@ -50,6 +50,8 @@ Do these in order. Steps 4–7 are the ones that go wrong under pressure.
       that corner at its real size. Fix any corner with the **Corners** table (type
       latitude/longitude) or drag it; **Add a zone from coordinates** takes a pasted
       survey list.
+      Indoors, press **Draw on camera** (it needs the calibrated edge node running) and
+      click the zone's corners on the floor in the picture; click the first corner to close.
    4. **Save zones**, then **keep it**: `make site-export` writes it into
       `config/sites/demo-room.yaml`. Without this the next `make demo` re-seeds the
       placeholder, *and* the camera node keeps reading the old origin (its footprint and
@@ -97,6 +99,8 @@ Do these in order. Steps 4–7 are the ones that go wrong under pressure.
 
    It opens the phone stream (from `camera.source`), fits the homography, and writes it to
    the `ground.calibration` path in the config (`config/edge/edge-01.calibration.yaml`).
+   No printer? Put tape crosses on the six points instead and add `--mode click`: freeze the
+   frame, then click each cross in the order the window asks for.
    Freeze a frame, check the zones drawn on the image sit on the tape, aim for **RMS under
    0.15 m**, save. Pick the markers up. Re-run if the phone is bumped — the mapping belongs
    to *that* lens in *that* position.
@@ -176,6 +180,7 @@ Build-time failures, in the order you hit them. Stage-time failures are in the s
 | Phone stream is a green smear | Camera2 stride differs by device. Try another phone, or a third-party IP-camera app (ADR-0013). |
 | Phone drops mid-demo | The edge reconnects after a few failed reads; the camera chip goes offline, then live. If it does not come back: `make edge EDGE_CONFIG=config/edge/edge-01-webcam.yaml` (prepared above). |
 | Tracks are in the wrong place | Calibrated through the wrong camera, or the phone was bumped. Confirm `camera.source` names the phone URL, then re-run `pids-edge calibrate`. |
+| A person jumps about 2 m away from the camera on the map | Their legs are hidden. Position comes from the bottom of the detected box, so a desk or chair in front of someone puts them behind it. Keep the floor clear between the camera and the core; mark the core with tape and a flat prop, not a desk that hides feet. |
 | `pids-edge run` won't start — no calibration | Expected on a fresh checkout: `config/edge/edge-01.calibration.yaml` does not exist. Calibrate first (step 7). |
 | No camera footprint on the map | No `NodeView` has arrived. It publishes with health every ~5 s *after* calibration — check the edge node started and the calibration file in `config/edge/edge-01.yaml` exists. |
 | No "Click the image to put that spot on the map" footer | Same cause: no `NodeView` yet. The footer appears once the node has published its view. |

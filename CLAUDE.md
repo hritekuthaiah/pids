@@ -44,7 +44,7 @@ rather than silently deviating.
 | `config/sites/*.yaml` | Site geometry in local metres (single source of truth): `site-alpha` (simulated depot), `demo-room` (live demo) |
 | `config/edge/` | Per-node edge config, floor marks and calibration |
 | `config/sops/` | Illustrative site procedures indexed for the agent |
-| `infra/` | Postgres image, Mosquitto (+ TLS via `infra/certs`), Prometheus, Grafana |
+| `infra/` | Postgres image, Mosquitto (+ TLS via `infra/certs`), Prometheus, Grafana; `deploy/` = hosted demo (CloudFormation, compose overlay, deploy scripts) |
 
 ## Commands
 
@@ -56,6 +56,7 @@ pnpm --filter @pids/dashboard dev   # dashboard on :5173 (proxies /api and /ws)
 make check            # Python: ruff + mypy --strict + unit tests
 make test-int         # integration tests on the running stack (isolated pids_test DB)
 pnpm typecheck && pnpm lint && pnpm test && pnpm format:check   # TypeScript workspace
+make e2e              # browser UI tests (Playwright) on the running stack; site-alpha only, closes its alerts
 pnpm gen:api          # after any API/schema change — CI fails on stale types
 make train            # behaviour model + decision model (~2 min)
 make edge-model       # export YOLO26n to ONNX (isolated uvx env; PyTorch never enters the workspace)
@@ -67,6 +68,8 @@ make demo / demo-reset   # live demo bring-up (LAN, TLS, console :8080) / clean 
 make site-export         # write the zones/origin drawn in the console back to config/sites/<live>.yaml (edge nodes read it)
 make eval / edge-eval    # held-out evaluation report / detector accuracy + benchmarks
 make obs / certs / env-sync   # Grafana :3000 / dev CA for MQTT TLS / add new .env.example keys
+make release-pr / sync-develop   # develop -> main (deploys) / main back into develop
+make hosted-up / hosted-logins   # create the hosted demo on AWS / fetch its logins
 make gps-probe           # identify a plugged-in GPS module
 ```
 
@@ -134,6 +137,11 @@ Demo logins are the `SEED_*` passwords in `.env` (never print them).
 - Zone geometry is stored in **local metres** relative to the site origin; the API speaks
   **WGS84** in both directions. The editor sends rings as `[lon, lat]`, open (no repeated
   closing vertex): the server closes them.
+- *Edit zones → Draw on camera* draws on the camera picture instead of the map (the useful
+  one at room scale): clicks go through the published homography, so the result is the same
+  ground polygon. The console overlays the live zones itself and asks the edge for
+  `?zones=off`; the outlines the edge burns in come from the YAML it started with. After a
+  relocation it refuses to draw until the edge restarts on the exported file.
 - Zone edits are validated by `SiteConfig`, so the rules hold at runtime: ids unique, at
   least one critical zone, and no asset tag left pointing at a deleted containment zone
   (that check fires first — site-alpha's `crate-07` calls `armoury` home).
@@ -162,8 +170,10 @@ Demo logins are the `SEED_*` passwords in `.env` (never print them).
 
 - Python 3.12 (uv workspace), Node 24 + pnpm 10 (mise). TypeScript is pinned to 5.9:
   TS 7's native compiler has no JS API, which openapi-typescript and typescript-eslint need.
-- Conventional Commits (hook-enforced). Branch → PR → green CI → rebase-merge. `main`
-  requires the Python, TypeScript, infra-lint, secret-scan, full-stack and CodeQL checks
+- Conventional Commits (hook-enforced). Branch from `develop` → PR into `develop` → green CI →
+  rebase-merge. `develop` → `main` only when the owner approves, always with a merge commit;
+  a push to `main` deploys (ADR-0015, `docs/runbooks/hosted-demo.md`). Both branches
+  require the Python, TypeScript, infra-lint, secret-scan, full-stack and CodeQL checks
   plus resolved conversations (CodeQL posts review threads — fix the code, don't dismiss).
 - In PR bodies write `Closes #a, Closes #b` — a bare `Closes #a, #b` closes only the first.
 - Every PR references requirement IDs (AIL-xx / PLT-xx / NFR-xx).

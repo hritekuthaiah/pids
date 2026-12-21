@@ -1,0 +1,40 @@
+# The hosted demo (PLT-12): the same stack as docker-compose.yml, on one public host.
+#
+#   docker compose -f docker-compose.yml -f infra/deploy/compose.hosted.yml --profile app up -d
+#
+# Only Caddy is reachable from outside: it holds the certificate and passes everything to
+# the console, which already proxies /api and /ws. There is no camera here, so simulated
+# edge nodes feed the broker instead.
+services:
+  db: { ports: !reset [] }
+  redis: { ports: !reset [] }
+  mqtt: { ports: !reset [] }
+  api: { ports: !reset [] }
+  console: { ports: !reset [] }
+
+  caddy:
+    profiles: [app]
+    image: caddy:2.11.9-alpine
+    restart: unless-stopped
+    command: ["caddy", "reverse-proxy", "--from", "${SITE_ADDRESS:?public host name}", "--to", "console:8080"]
+    ports: ["80:80", "443:443"]
+    volumes:
+      - caddydata:/data # certificates: keep them, or every deploy asks for new ones
+    depends_on:
+      console: { condition: service_healthy }
+
+  simulator:
+    profiles: [app]
+    image: ${PIDS_SERVER_IMAGE:-pids/server:dev}
+    pull_policy: never # pulled with the migrate service
+    restart: unless-stopped
+    # the scenarios `make e2e` uses: both reach the compound, about 110 s in
+    command: ["pids-sim", "live", "--family", "intrusion-foot", "--seed", "249", "--duration", "150", "--loop"]
+    env_file: .env
+    environment: { MQTT_HOST: mqtt }
+    healthcheck: { disable: true } # the image's own check is for the API
+    depends_on:
+      decision: { condition: service_healthy }
+
+volumes:
+  caddydata:

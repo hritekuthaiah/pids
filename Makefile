@@ -72,6 +72,23 @@ demo: ## Live demo: demo-room site, API + TLS broker on the LAN, production cons
 	  echo "guard app    server address $$ip:$${API_PORT:-8000}"; \
 	  echo "next         make edge (camera, separate terminal) · make obs (Grafana) · docs/demo/script.md"
 
+.PHONY: release-pr
+release-pr: ## Open the develop -> main pull request; merging it (merge commit) releases and deploys
+	gh pr create --base main --head develop --title "chore: release develop to main" --body "Merge with a **merge commit** (ADR-0015)."
+
+.PHONY: sync-develop
+sync-develop: ## After a release, open main -> develop so develop holds the merge commit and changelog
+	gh pr create --base develop --head main --title "chore: sync develop with main" --body "Merge with a **merge commit** (ADR-0015)."
+
+.PHONY: hosted-up
+hosted-up: ## Create or update the hosted demo on AWS (needs `aws login`), and connect CD to it
+	infra/deploy/provision.sh
+
+.PHONY: hosted-logins
+hosted-logins: ## Save the hosted demo's generated logins to .env.hosted (git-ignored, readable only by you)
+	@umask 077 && aws ssm get-parameter --name /$(or $(STACK),pids-hosted)/env --with-decryption \
+	  --query Parameter.Value --output text | grep '^SEED_' > .env.hosted && echo "wrote .env.hosted"
+
 .PHONY: site-export
 site-export: ## Keep what you drew in the console: write the live site to its YAML (SITE=<id> for another); edge nodes read that file
 	@set -a && . ./.env && set +a; \
@@ -163,6 +180,15 @@ test: ## Run unit tests (no infrastructure needed)
 .PHONY: test-int
 test-int: ## Run integration tests against the running stack (make up first)
 	set -a && . ./.env && set +a && $(UV) pytest -m integration
+
+# Seeds 249 and 250 both walk a simulated intruder into the compound, about 110 s in.
+.PHONY: e2e
+e2e: ## Browser UI tests on the running stack (make up-all first; closes its alerts); one file: make e2e ARGS=map
+	@set -a && . ./.env && set +a; \
+	  $(UV) pids-sim live --family intrusion-foot --seed 249 --duration 150 --loop & sim=$$!; \
+	  trap 'kill $$sim 2>/dev/null || true' EXIT; \
+	  export E2E_BASE_URL=$${E2E_BASE_URL:-http://localhost:$${CONSOLE_PORT:-8080}}; \
+	  pnpm --filter @pids/dashboard e2e $(ARGS)
 
 .PHONY: cov
 cov: ## Run unit tests with coverage report

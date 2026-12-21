@@ -91,6 +91,9 @@ measured, not estimated, and exported as Prometheus histograms.
 **Demo (27 Oct):** everything on one ARM64 laptop. Infrastructure in Docker; the edge
 node runs natively because Docker on macOS cannot reach USB cameras or serial GPS.
 
+**Hosted (ADR-0015):** the same compose stack on one small cloud machine behind HTTPS, fed
+by the simulator. CD deploys `main` to it.
+
 **Target:** edge node and a local broker on the Pi 5; the broker bridges telemetry to
 the cloud broker; server services and clients in the cloud.
 

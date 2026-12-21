@@ -15,7 +15,8 @@ export function CriticalBanner() {
   const action = useAlertAction();
   const now = useNow(1000);
   const zoneName = useZoneName();
-  const critical = unackedCritical(alerts).sort((a, b) => a.opened_at.localeCompare(b.opened_at));
+  // Newest first, like the queue: the breach happening now, not one left open earlier.
+  const critical = unackedCritical(alerts).sort((a, b) => b.opened_at.localeCompare(a.opened_at));
   const first = critical[0];
 
   useEffect(() => {

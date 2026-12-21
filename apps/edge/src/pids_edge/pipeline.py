@@ -212,10 +212,15 @@ class Annotator:
         self._node = node_id
 
     def draw(
-        self, image: NDArray[np.uint8], observed: list[Observed], rates: Rates
+        self,
+        image: NDArray[np.uint8],
+        observed: list[Observed],
+        rates: Rates,
+        *,
+        zones: bool = True,
     ) -> NDArray[np.uint8]:
         img = image.copy()
-        for kind, runs in self._zones:
+        for kind, runs in self._zones if zones else []:
             cv2.polylines(
                 img, runs, isClosed=False, color=_ZONE_BGR[kind], thickness=2, lineType=cv2.LINE_AA
             )
@@ -325,8 +330,12 @@ def run(
                     "tracks": current_tracks,
                     "mqtt": bool(publisher and publisher.connected),
                 }
-                if preview.watched or frame.index % 15 == 0:
+                if preview.watched() or frame.index % 15 == 0:
                     preview.submit(annotator.draw(frame.image, observed, rates))
+                if preview.watched(zones=False):
+                    preview.submit(
+                        annotator.draw(frame.image, observed, rates, zones=False), zones=False
+                    )
     finally:
         log.info("edge node stopping")
         if publisher:

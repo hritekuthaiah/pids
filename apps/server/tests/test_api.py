@@ -439,6 +439,32 @@ async def test_escalation_reopens_a_closed_alert(db: Database) -> None:
         assert row.status.value == "open"
 
 
+async def test_an_alert_keeps_the_zone_it_breached(db: Database) -> None:
+    """An intruder who steps back out of the core still breached the core."""
+
+    def in_zone(kind: AlertEventKind, level: ThreatLevel, zone_id: str) -> AlertEvent:
+        ev = _event(kind, level, "a/z/1")
+        return ev.model_copy(
+            update={"assessment": ev.assessment.model_copy(update={"zone_id": zone_id})}
+        )
+
+    async with db.session() as s:
+        await record_event(
+            s, in_zone(AlertEventKind.RAISED, ThreatLevel.WARNING, "perimeter-warning")
+        )
+        row = await record_event(
+            s, in_zone(AlertEventKind.ESCALATED, ThreatLevel.CRITICAL, "compound-critical")
+        )
+        assert row.zone_id == "compound-critical"
+        row = await record_event(
+            s, in_zone(AlertEventKind.TRACK_LOST, ThreatLevel.CRITICAL, "perimeter-warning")
+        )
+        assert row.track_lost
+        assert row.zone_id == "compound-critical"
+        # Where it was last seen stays available.
+        assert row.last_assessment["zone_id"] == "perimeter-warning"
+
+
 # --------------------------------------------------------------------- devices
 
 

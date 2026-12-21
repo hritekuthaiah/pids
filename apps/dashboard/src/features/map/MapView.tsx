@@ -15,10 +15,12 @@ import "maplibre-gl/dist/maplibre-gl.css";
 import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
 import { useEffect, useRef, useState } from "react";
 
+import { EDGE_NODE_ID } from "../../lib/camera";
 import { LEVEL_HEX } from "../../lib/format";
 import type { SiteGeo } from "../../lib/hooks";
 import { useLive } from "../../state/live";
 import { footprintGeoJSON, useNodeViews } from "../../lib/views";
+import { CameraDrawing } from "./CameraDrawing";
 import { draftsFrom, toPayload } from "./editor";
 import { bounds, headingDeg, lerp, predictedBreachPoint } from "./geo";
 import { useSaveZones } from "./saveZones";
@@ -288,7 +290,16 @@ function zoneLabels(map: MapLibreMap, site: SiteGeo): Marker[] {
     });
 }
 
-export function MapView({ site, canEdit = false }: { site: SiteGeo; canEdit?: boolean }) {
+export function MapView({
+  site,
+  canEdit = false,
+  onDrawing,
+}: {
+  site: SiteGeo;
+  canEdit?: boolean;
+  /** Told when zones are being drawn on the camera picture, which wants all the room it can get. */
+  onDrawing?: (on: boolean) => void;
+}) {
   const container = useRef<HTMLDivElement>(null);
   const mapRef = useRef<MapLibreMap | null>(null);
   const [basemap, setBasemap] = useState<Basemap>("dark");
@@ -296,6 +307,7 @@ export function MapView({ site, canEdit = false }: { site: SiteGeo; canEdit?: bo
   const [ready, setReady] = useState(false);
   const [loaded, setLoaded] = useState<MapLibreMap | null>(null);
   const [editing, setEditing] = useState(false);
+  const [onCamera, setOnCamera] = useState(false);
   const selectEntity = useLive((s) => s.selectEntity);
   const editor = useZoneEditor(loaded, editing, () => ({
     drafts: draftsFrom(site.geojson),
@@ -350,6 +362,13 @@ export function MapView({ site, canEdit = false }: { site: SiteGeo; canEdit?: bo
     if (!map || !ready) return;
     void map.getSource<GeoJSONSource>("views")?.setData(footprintGeoJSON(views.data ?? []));
   }, [ready, views.data]);
+
+  // Zones can be drawn on the picture of the site's camera, once it has said where it looks.
+  const drawView = editing ? views.data?.find((v) => v.node_id === EDGE_NODE_ID) : undefined;
+  const cameraShown = onCamera && drawView !== undefined;
+  useEffect(() => {
+    onDrawing?.(cameraShown);
+  }, [cameraShown, onDrawing]);
 
   // ---- a point picked in a camera image
   const pinned = useLive((s) => s.pinned);
@@ -481,6 +500,24 @@ export function MapView({ site, canEdit = false }: { site: SiteGeo; canEdit?: bo
     <div className="relative h-full w-full overflow-hidden">
       {/* MapLibre forces position:relative on its container, so size it explicitly */}
       <div ref={container} className="h-full w-full" aria-label="Live site map" />
+      {cameraShown && (
+        <div className="absolute inset-0 z-[5] bg-ink-950">
+          <div
+            className="absolute right-0 bottom-0 left-[21.5rem]"
+            style={{ top: "calc(var(--pids-banner-h, 0px) + 3.5rem)" }}
+          >
+            <CameraDrawing
+              view={drawView}
+              state={editor.state}
+              onVertex={editor.vertex}
+              onFinish={editor.finish}
+              onSelect={editor.select}
+              onCorner={editor.setCorner}
+              onRemoveCorner={editor.removeCorner}
+            />
+          </div>
+        </div>
+      )}
       <div
         className={clsx("absolute z-10 flex gap-1.5", editing ? "left-[21.5rem]" : "left-3")}
         style={BELOW_BANNER}
@@ -509,6 +546,18 @@ export function MapView({ site, canEdit = false }: { site: SiteGeo; canEdit?: bo
         >
           Sensor cover
         </button>
+        {drawView && (
+          <button
+            type="button"
+            aria-pressed={cameraShown}
+            className={clsx(cameraShown ? "btn-primary bg-ink-900/90" : "btn-ghost bg-ink-900/80")}
+            onClick={() => {
+              setOnCamera((v) => !v);
+            }}
+          >
+            Draw on camera
+          </button>
+        )}
         {canEdit && !editing && (
           <button
             type="button"
@@ -524,6 +573,7 @@ export function MapView({ site, canEdit = false }: { site: SiteGeo; canEdit?: bo
       {editing && (
         <ZonePanel
           state={editor.state}
+          surface={cameraShown ? "camera picture" : "map"}
           saving={save.isPending}
           error={save.error?.message ?? null}
           onDraw={editor.draw}

@@ -64,4 +64,23 @@ describe("CriticalBanner", () => {
     expect(screen.getByRole("alert")).toHaveTextContent("×2");
     expect(start).not.toHaveBeenCalled();
   });
+
+  it("describes the newest breach when several are open", () => {
+    useLive.getState().apply({
+      type: "alerts_snapshot",
+      alerts: [
+        alert("old", "critical", {
+          opened_at: "2026-10-16T09:00:00Z",
+          zone_id: "old-zone",
+        }),
+        alert("new", "critical", {
+          opened_at: "2026-10-16T09:08:00Z",
+          zone_id: "new-zone",
+        }),
+      ],
+    });
+    renderBanner();
+    expect(screen.getByRole("alert")).toHaveTextContent(/new.zone/i);
+    expect(screen.getByRole("alert")).not.toHaveTextContent(/old.zone/i);
+  });
 });
