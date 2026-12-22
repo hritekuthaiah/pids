@@ -1,5 +1,58 @@
 # Changelog
 
+## [1.2.0](https://github.com/hritekuthaiah/pids/compare/v1.1.0...v1.2.0) (2026-12-22)
+
+
+### Features
+
+* **console:** calmer, plainer control-room console ([97aab24](https://github.com/hritekuthaiah/pids/commit/97aab24e478aca438d0241e5b946e27b066a6a46))
+* **console:** draw zones on the camera picture (PLT-01, PLT-08) ([c0c925c](https://github.com/hritekuthaiah/pids/commit/c0c925c613d4f974e777db599d3079caade3320c))
+* **console:** put the site on the real spot and edit zones by coordinates ([156256f](https://github.com/hritekuthaiah/pids/commit/156256fad5731587b0623f4a45eb64fcdc3e3684))
+* **edge:** preview without burned-in zone outlines (PLT-08, NFR-04) ([87402a2](https://github.com/hritekuthaiah/pids/commit/87402a2d78d0516a722137d2373eebba0d5b26ec))
+* **infra:** deploy main to a hosted demo (PLT-12) ([fbea214](https://github.com/hritekuthaiah/pids/commit/fbea214785b8dc39f4ff8ff79056e6e128d8b421))
+
+
+### Bug Fixes
+
+* **api-client:** guard app sign-in fails on the phone ([09a0bd4](https://github.com/hritekuthaiah/pids/commit/09a0bd46bf96368e56207bb0a8cae9d362e4671e))
+* **console:** survive the API moving to a new address ([d9980f7](https://github.com/hritekuthaiah/pids/commit/d9980f76c595aac007b56b11d1f5e24382dc776b))
+* **console:** the breach banner describes the newest breach ([ec6c8a0](https://github.com/hritekuthaiah/pids/commit/ec6c8a0ccb0686348e6a4b46af1e37f8f30c7668))
+* **console:** the production map never loaded its worker ([44ce958](https://github.com/hritekuthaiah/pids/commit/44ce9587fd64c274b59fe750b37474c172710813))
+* **core:** a badge never passes to another person across a re-acquisition ([6a835c0](https://github.com/hritekuthaiah/pids/commit/6a835c06a2f6097c9e28ca0d46ca3d7a1356efc5))
+* **decision:** an alert keeps the zone it breached ([9e3e9b5](https://github.com/hritekuthaiah/pids/commit/9e3e9b5ade1a57abea36faf2c0fb9ed443e1fa2b))
+* **deploy:** give the hosted simulator a health check (PLT-12) ([21fb5cd](https://github.com/hritekuthaiah/pids/commit/21fb5cd92093cc5cce0c4dd6923497c14cb30f49))
+* **deps:** upgrade packages with known vulnerabilities before going public (PLT-12) ([8b3d3f7](https://github.com/hritekuthaiah/pids/commit/8b3d3f76659315b9309b282fa40aeb2adb3cad66))
+* **edge:** camera footprint reaches the edge of range without notches ([d736638](https://github.com/hritekuthaiah/pids/commit/d736638cc24c7999ce10c7d795a24bbcf8ff8584))
+* **infra:** containers ignore the host ports set in .env (PLT-12) ([b2ab77d](https://github.com/hritekuthaiah/pids/commit/b2ab77dd8647d06bd84b0503d5b001d631dfd24c))
+* **infra:** no pipe race when provisioning, and a hosted intruder that gets in (PLT-12) ([d438342](https://github.com/hritekuthaiah/pids/commit/d43834202099514cfbfd1ed9b69cad5ba6f237ea))
+
+
+### Documentation
+
+* **demo:** demo moves to 21 Nov; what the first real-hardware run taught us ([3e8b73c](https://github.com/hritekuthaiah/pids/commit/3e8b73c9665d7b0b3a1b7e47ec4bd9008d32a280))
+* **demo:** rewrite the demo script for the phone camera, live zones and footprints ([bde1938](https://github.com/hritekuthaiah/pids/commit/bde1938c99dcb9b9e09e2e463f60da2fe3b7cf33))
+* how to put the site on the real room and keep it ([600363a](https://github.com/hritekuthaiah/pids/commit/600363a086d1585b4f9b5a633cc60401d2c82218))
+* **runbook:** bring demo-day runbook forward for the phone camera, live zones and footprints ([32abab2](https://github.com/hritekuthaiah/pids/commit/32abab20eaf421846328669b0da6cf251b5684dc))
+* **runbook:** calibrate without a printer; keep feet visible ([bf17305](https://github.com/hritekuthaiah/pids/commit/bf173050db49005c49b7b577fdd77df100544ad1))
+* **runbook:** preview port clash, Bluetooth permission and skipped push ([46edd0f](https://github.com/hritekuthaiah/pids/commit/46edd0fb911029bad15a8b1674d6d9411f15af65))
+
+
+### Tests
+
+* **console:** browser tests against the real stack (PLT-08, PLT-01, PLT-07) ([d57b8db](https://github.com/hritekuthaiah/pids/commit/d57b8dbb6777ecbfcbf3b15218b0377cbe119f40))
+
+
+### Build System
+
+* **infra:** image names can be overridden with PIDS_*_IMAGE (PLT-12) ([7763c22](https://github.com/hritekuthaiah/pids/commit/7763c22d9d42fbc41612879e961265f35fd2a58c))
+
+
+### Continuous Integration
+
+* CD runs the checks itself instead of following another workflow (PLT-12) ([67c27b4](https://github.com/hritekuthaiah/pids/commit/67c27b418de90742ae45d088ae315be774f4bfed))
+* run the console's browser tests (PLT-08) ([602da6d](https://github.com/hritekuthaiah/pids/commit/602da6dd49e4e36795978951bd738d8fe09cfc48))
+* work lands on develop, and only develop merges into main (PLT-12) ([9729673](https://github.com/hritekuthaiah/pids/commit/97296739ab3141d56b83ec395576c13394c850e3))
+
 ## [1.1.0](https://github.com/hritekuthaiah/pids/compare/v1.0.0...v1.1.0) (2026-10-17)
 
 
